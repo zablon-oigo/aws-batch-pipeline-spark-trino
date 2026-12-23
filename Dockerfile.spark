@@ -19,3 +19,19 @@ RUN mvn dependency:get \
     -Dartifact=com.amazonaws:aws-java-sdk-bundle:1.12.262
 
 
+
+FROM apache/spark:3.5.3-scala2.12-java17-ubuntu
+
+USER root
+
+COPY --from=build /app/target/batch.jar /opt/spark/jars/
+
+COPY --from=dependencies \
+    /root/.m2/repository/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar \
+    /opt/spark/jars/
+
+COPY --from=dependencies \
+    /root/.m2/repository/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar \
+    /opt/spark/jars/
+
+USER spark
