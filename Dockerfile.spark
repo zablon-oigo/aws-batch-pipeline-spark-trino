@@ -8,3 +8,14 @@ COPY app/src ./src
 RUN mvn clean package -DskipTests
 
 
+FROM maven:3.9-eclipse-temurin-17 AS dependencies
+
+WORKDIR /deps
+
+RUN mvn dependency:get \
+    -Dartifact=org.apache.hadoop:hadoop-aws:3.3.4
+
+RUN mvn dependency:get \
+    -Dartifact=com.amazonaws:aws-java-sdk-bundle:1.12.262
+
+
