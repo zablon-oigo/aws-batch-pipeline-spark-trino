@@ -9,3 +9,5 @@ RUN pip install --no-cache-dir \
     pandas \
     requests \
     --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+
+COPY airflow/dags/ ${AIRFLOW_HOME}/dags/
