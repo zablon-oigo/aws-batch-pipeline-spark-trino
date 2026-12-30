@@ -1,35 +1,52 @@
+from datetime import datetime
+from io import BytesIO
+import zipfile
+
+import requests
+
 from airflow.sdk import dag, task
-from airflow.providers.standard.operators.bash import BashOperator
+from airflow.models.param import Param
 from airflow.providers.standard.operators.empty import EmptyOperator
 
-from datetime import datetime
-from pathlib import Path
-from io import BytesIO
+from airflow.providers.amazon.aws.hooks.s3 import S3Hook
+from airflow.providers.amazon.aws.operators.glue_crawler import GlueCrawlerOperator
 
-import pandas as pd
-import requests
-import zipfile
+from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import (
+    SparkKubernetesOperator,
+)
+from airflow.providers.cncf.kubernetes.sensors.spark_kubernetes import (
+    SparkKubernetesSensor,
+)
 
 
 default_args = {
     "owner": "zablon",
     "start_date": datetime(2026, 12, 12),
+    "retries": 1,
 }
 
 
 @dag(
+    dag_id="retail_processing",
     default_args=default_args,
     schedule="@once",
-    description="Retail dataset ingestion and processing",
     catchup=False,
-    tags=["Retail"],
+    description="Retail data ingestion, Spark ETL and AWS Glue catalog update",
+    tags=["retail", "spark", "s3", "glue"],
+    params={
+        "s3_bucket": Param(
+            "demo1",
+            type="string",
+            description="S3 bucket for retail data",
+        ),
+    },
 )
 def retail_processing():
 
     start = EmptyOperator(task_id="start")
 
-    @task
-    def download_data() -> str:
+    @task(task_id="ingest_retail_data")
+    def data_acquisition(s3_bucket: str) -> str:
 
         repo = "zablon-oigo/aws-batch-pipeline-spark-trino"
         tag = "dataset-v1"
@@ -39,129 +56,91 @@ def retail_processing():
             f"download/{tag}/retail.zip"
         )
 
-        destination = Path("/tmp")
-        csv_file = destination / "retail.csv"
-
         print("Downloading retail dataset...")
 
         response = requests.get(
             url,
             timeout=120,
-            allow_redirects=True
+            allow_redirects=True,
         )
-
         response.raise_for_status()
 
         if not response.content.startswith(b"PK"):
             raise ValueError("Downloaded file is not a valid ZIP archive")
 
-        print("Extracting retail dataset...")
+        print("Extracting retail.csv...")
 
         with zipfile.ZipFile(BytesIO(response.content)) as archive:
 
             if "retail.csv" not in archive.namelist():
                 raise FileNotFoundError(
-                    "retail.csv was not found inside the ZIP archive"
+                    "retail.csv not found inside the ZIP archive"
                 )
 
-            archive.extract("retail.csv", destination)
+            csv_data = archive.read("retail.csv")
 
-        if not csv_file.exists():
-            raise FileNotFoundError("retail.csv extraction failed")
+        print(f"Original CSV size: {len(csv_data):,} bytes")
 
-        print(f"Dataset downloaded successfully: {csv_file}")
+        s3_key = "landing/retail/retail.csv"
 
-        return str(csv_file)
+        s3 = S3Hook(aws_conn_id="aws_conn")
 
-    @task
-    def clean_dataset(source: str) -> str:
-
-        print("Reading retail dataset...")
-
-        df = pd.read_csv(
-            source,
-            parse_dates=["InvoiceDate"]
+        s3.load_bytes(
+            bytes_data=csv_data,
+            key=s3_key,
+            bucket_name=s3_bucket,
+            replace=True,
         )
 
-        print(f"Original dataset shape: {df.shape}")
+        input_path = f"s3a://{s3_bucket}/{s3_key}"
 
-        clean = df.drop_duplicates().copy()
+        print(f"Original retail dataset uploaded to: {input_path}")
 
-        clean["Description"] = clean["Description"].fillna("Unknown")
+        return input_path
 
-        clean["Quantity"] = pd.to_numeric(
-            clean["Quantity"],
-            errors="coerce"
-        )
 
-        clean["UnitPrice"] = pd.to_numeric(
-            clean["UnitPrice"],
-            errors="coerce"
-        )
+    spark_retail_etl = SparkKubernetesOperator(
+        task_id="spark_retail_etl",
+        namespace="spark-apps",
+        application_file="/opt/airflow/spark/spark-job.yaml",
+        kubernetes_conn_id="kubernetes_default",
+        do_xcom_push=True,
+    )
 
-        clean["CustomerID"] = pd.to_numeric(
-            clean["CustomerID"],
-            errors="coerce"
-        ).astype("Int64")
 
-        # Calculate revenue
-        clean["Revenue"] = (
-            clean["Quantity"] * clean["UnitPrice"]
-        ).round(2)
+    spark_retail_etl_sensor = SparkKubernetesSensor(
+        task_id="spark_retail_etl_sensor",
+        namespace="spark-apps",
+        application_name=(
+            "{{ task_instance.xcom_pull("
+            "task_ids='spark_retail_etl'"
+            ")['metadata']['name'] }}"
+        ),
+        kubernetes_conn_id="kubernetes_default",
+    )
 
-        # Remove invalid transactions
-        clean = clean.dropna(
-            subset=["InvoiceNo", "StockCode", "Quantity", "UnitPrice", "InvoiceDate"]
-        )
-
-        print(f"Cleaned dataset shape: {clean.shape}")
-
-        print("Cleaned dataset preview:")
-        print(clean.head(10))
-
-        print(f"Total Revenue: {clean['Revenue'].sum():,.2f}")
-
-        output = "/tmp/retail_cleaned.csv"
-
-        clean.to_csv(output, index=False)
-
-        print(f"Cleaned dataset saved to {output}")
-
-        return output
-
-    @task
-    def analyze_sales(source: str):
-
-        df = pd.read_csv(source)
-
-        print("Sales by country:")
-
-        country_sales = (
-            df.groupby("Country")["Revenue"]
-            .sum()
-            .sort_values(ascending=False)
-        )
-
-        print(country_sales.head(10))
-
-        print("Total transactions:", df["InvoiceNo"].nunique())
-
-        print("Total customers:", df["CustomerID"].nunique())
-
-    download = download_data()
-
-    cleaned = clean_dataset(download)
-
-    sales_analysis = analyze_sales(cleaned)
-
-    last = BashOperator(
-        task_id="last_task",
-        bash_command='echo "Retail processing completed successfully"',
+    glue_crawler = GlueCrawlerOperator(
+        task_id="glue_crawler_retail",
+        config={
+            "Name": "retail_crawler",
+        },
+        aws_conn_id="aws_conn",
+        region_name="us-east-1",
+        wait_for_completion=True,
     )
 
     end = EmptyOperator(task_id="end")
 
-    start >> download >> cleaned >> sales_analysis >> last >> end
+
+    retail_input = data_acquisition(
+        s3_bucket="{{ params.s3_bucket }}"
+    )
+
+    start >> retail_input
+    retail_input >> spark_retail_etl
+    spark_retail_etl >> spark_retail_etl_sensor
+    spark_retail_etl_sensor >> glue_crawler
+    glue_crawler >> end
 
 
 retail_processing()
