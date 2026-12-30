@@ -11,3 +11,5 @@ RUN pip install --no-cache-dir \
     --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
 
 COPY airflow/dags/ ${AIRFLOW_HOME}/dags/
+
+COPY spark/ ${AIRFLOW_HOME}/spark/
