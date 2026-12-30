@@ -1,0 +1,39 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trino-cli
+  namespace: query-engine
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: trino-cli
+
+  template:
+    metadata:
+      labels:
+        app: trino-cli
+
+    spec:
+      containers:
+        - name: trino-cli
+          image: trinodb/trino:484
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/bash
+            - -c
+            - sleep infinity
+
+          stdin: true
+          tty: true
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
