@@ -1,0 +1,18 @@
+---
+server:
+  workers: 1
+
+coordinator:
+  jvm:
+    maxHeapSize: "2G"
+
+worker:
+  jvm:
+    maxHeapSize: "2G"
+
+service:
+  type: NodePort
+  port: 8080
+  nodePort: 30080
+
+catalogs:
