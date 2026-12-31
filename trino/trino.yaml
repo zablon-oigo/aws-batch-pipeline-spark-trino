@@ -16,3 +16,17 @@ service:
   nodePort: 30080
 
 catalogs:
+  retail: |-
+    connector.name=hive
+
+    # AWS Glue Data Catalog
+    hive.metastore=glue
+    hive.metastore.glue.region=us-east-1
+
+    # Native S3 filesystem
+    fs.s3.enabled=true
+    s3.region=us-east-1
+    s3.auth-type=DEFAULT
+
+    # Parquet
+    hive.storage-format=PARQUET
