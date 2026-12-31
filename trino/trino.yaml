@@ -2,6 +2,10 @@
 server:
   workers: 1
 
+envFrom:
+  - secretRef:
+      name: trino-aws
+
 coordinator:
   jvm:
     maxHeapSize: "2G"
@@ -30,3 +34,4 @@ catalogs:
 
     # Parquet
     hive.storage-format=PARQUET
+
