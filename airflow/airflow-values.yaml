@@ -2,7 +2,7 @@
 images:
   airflow:
     repository: zablondev/airflow-spark
-    tag: v5
+    tag: v9
     pullPolicy: IfNotPresent
 
 
