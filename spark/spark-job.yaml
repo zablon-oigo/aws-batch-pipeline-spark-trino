@@ -1,0 +1,81 @@
+---
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: retail-etl
+  namespace: spark-apps
+spec:
+  type: Java
+  mode: cluster
+  image: zablondev/batch-pipeline:v1
+  imagePullPolicy: Always
+
+  mainClass: batch.RetailETL
+  mainApplicationFile: local:///opt/spark/jars/batch.jar
+  sparkVersion: "3.5.3"
+
+  arguments:
+    - "{{ ti.xcom_pull(task_ids='data_acquisition') }}"
+    - "s3a://{{ var.value.s3_bucket }}/processed/retail"
+
+  driver:
+    cores: 1
+    coreLimit: "1200m"
+    memory: "2g"
+    serviceAccount: spark-driver
+    env:
+      - name: AWS_REGION
+        value: "us-east-1"
+      - name: AWS_DEFAULT_REGION
+        value: "us-east-1"
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: spark-secret
+            key: AWS_ACCESS_KEY_ID
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: spark-secret
+            key: AWS_SECRET_ACCESS_KEY
+
+  executor:
+    cores: 1
+    instances: 2
+    memory: "2g"
+    env:
+      - name: AWS_REGION
+        value: "us-east-1"
+      - name: AWS_DEFAULT_REGION
+        value: "us-east-1"
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: spark-secret
+            key: AWS_ACCESS_KEY_ID
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: spark-secret
+            key: AWS_SECRET_ACCESS_KEY
+
+  sparkConf:
+    "spark.jars.ivy": "/tmp/.ivy2"
+    "spark.sql.shuffle.partitions": "8"
+    "spark.default.parallelism": "8"
+    "spark.sql.adaptive.enabled": "true"
+    "spark.sql.adaptive.coalescePartitions.enabled": "true"
+    "spark.hadoop.fs.s3a.impl": "org.apache.hadoop.fs.s3a.S3AFileSystem"
+    "spark.hadoop.fs.s3a.aws.credentials.provider": "com.amazonaws.auth.EnvironmentVariableCredentialsProvider"
+    "spark.hadoop.fs.s3a.endpoint": "s3.us-east-1.amazonaws.com"
+    "spark.hadoop.fs.s3a.path.style.access": "false"
+    "spark.hadoop.fs.s3a.fast.upload": "true"
+    "spark.jars.packages": "org.apache.hadoop:hadoop-aws:3.3.4,com.amazonaws:aws-java-sdk-bundle:1.12.262"
+
+  restartPolicy:
+    type: OnFailure
+    onFailureRetries: 2
+    onFailureRetryInterval: 15
+    onSubmissionFailureRetries: 3
+    onSubmissionFailureRetryInterval: 20
+
