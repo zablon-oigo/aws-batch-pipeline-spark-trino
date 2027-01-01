@@ -6,13 +6,13 @@ images:
     pullPolicy: IfNotPresent
 
 
-extraEnvFrom:
+extraEnvFrom: |
   - secretRef:
       name: airflow-aws-conn
-
 
 dags:
   persistence:
     enabled: false
   gitSync:
     enabled: false
+
