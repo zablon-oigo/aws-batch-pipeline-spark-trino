@@ -2,8 +2,13 @@
 images:
   airflow:
     repository: zablondev/airflow-spark
-    tag: v9
+    tag: v10
     pullPolicy: IfNotPresent
+
+
+extraEnvFrom:
+  - secretRef:
+      name: airflow-aws-conn
 
 
 dags:
