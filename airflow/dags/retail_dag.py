@@ -5,7 +5,6 @@ import zipfile
 import requests
 
 from airflow.sdk import dag, task
-from airflow.models.param import Param
 from airflow.providers.standard.operators.empty import EmptyOperator
 
 from airflow.providers.amazon.aws.hooks.s3 import S3Hook
@@ -13,9 +12,6 @@ from airflow.providers.amazon.aws.operators.glue_crawler import GlueCrawlerOpera
 
 from airflow.providers.cncf.kubernetes.operators.spark_kubernetes import (
     SparkKubernetesOperator,
-)
-from airflow.providers.cncf.kubernetes.sensors.spark_kubernetes import (
-    SparkKubernetesSensor,
 )
 
 
@@ -33,19 +29,13 @@ default_args = {
     catchup=False,
     description="Retail data ingestion, Spark ETL and AWS Glue catalog update",
     tags=["retail", "spark", "s3", "glue"],
-    params={
-        "s3_bucket": Param(
-            "demo1",
-            type="string",
-            description="S3 bucket for retail data",
-        ),
-    },
+    template_searchpath=["/opt/airflow/spark"],
 )
 def retail_processing():
 
     start = EmptyOperator(task_id="start")
 
-    @task(task_id="ingest_retail_data")
+    @task(task_id="data_acquisition")
     def data_acquisition(s3_bucket: str) -> str:
 
         repo = "zablon-oigo/aws-batch-pipeline-spark-trino"
@@ -98,25 +88,13 @@ def retail_processing():
 
         return input_path
 
-
     spark_retail_etl = SparkKubernetesOperator(
         task_id="spark_retail_etl",
         namespace="spark-apps",
-        application_file="/opt/airflow/spark/spark-job.yaml",
+        application_file="spark-job.yaml",
         kubernetes_conn_id="kubernetes_default",
-        do_xcom_push=True,
-    )
-
-
-    spark_retail_etl_sensor = SparkKubernetesSensor(
-        task_id="spark_retail_etl_sensor",
-        namespace="spark-apps",
-        application_name=(
-            "{{ task_instance.xcom_pull("
-            "task_ids='spark_retail_etl'"
-            ")['metadata']['name'] }}"
-        ),
-        kubernetes_conn_id="kubernetes_default",
+        do_xcom_push=False,
+        delete_on_termination=False,
     )
 
     glue_crawler = GlueCrawlerOperator(
@@ -131,15 +109,13 @@ def retail_processing():
 
     end = EmptyOperator(task_id="end")
 
-
     retail_input = data_acquisition(
-        s3_bucket="{{ params.s3_bucket }}"
+        s3_bucket="{{ var.value.s3_bucket }}"
     )
 
     start >> retail_input
     retail_input >> spark_retail_etl
-    spark_retail_etl >> spark_retail_etl_sensor
-    spark_retail_etl_sensor >> glue_crawler
+    spark_retail_etl >> glue_crawler
     glue_crawler >> end
 
 
