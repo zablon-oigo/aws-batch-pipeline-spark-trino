@@ -66,8 +66,9 @@ kubectl exec -n airflow deployment/airflow-scheduler -- \
 Check that the AWS connection is registered in Airflow
 
 ```bash
-kubectl exec -it deployment/airflow-api-server -n airflow -- \
-  airflow connections get aws_conn
+kubectl get pods -n airflow
+kubectl exec -it deployment/airflow-api-server -n airflow -- airflow connections get aws_conn
+kubectl exec -it deployment/airflow-api-server -n airflow -- airflow variables get s3_bucket
 ```
 
 
@@ -93,7 +94,7 @@ Install the Spark Kubernetes Operator using Helm
 
 ```bash
 helm upgrade --install spark-operator spark-operator/spark-operator \
-  --namespace spark-operator \
+  --namespace spark-apps \
   --create-namespace \
   --version 2.6.1 \
   --set 'spark.jobNamespaces={spark-apps}' \
@@ -154,7 +155,7 @@ Retrieve sample transaction records:
 
 ```sql
 SELECT *
-FROM retail.retail.transactions
+FROM transactions
 LIMIT 10;
 ```
 
@@ -164,7 +165,7 @@ Analyze sales performance by country:
 
 ```sql
 SELECT *
-FROM retail.retail.country_sales
+FROM country_sales
 ORDER BY totalrevenue DESC
 LIMIT 10;
 ```
@@ -175,7 +176,7 @@ Explore monthly sales trends:
 
 ```sql
 SELECT *
-FROM retail.retail.monthly_sales
+FROM monthly_sales
 ORDER BY invoiceyear, invoicemonth;
 ```
 
